@@ -1,34 +1,5 @@
 const USERNAME = "YouthHalo";
 
-// Mobile Warning System
-function initMobileWarning() {
-	const mobileWarning = document.getElementById("mobile-warning");
-	const dismissBtn = document.getElementById("dismiss-mobile-warning");
-
-	// Check if user has already dismissed the warning
-	const hasSeenWarning = localStorage.getItem("mobile-warning-dismissed");
-
-	// Detect mobile device
-	const isMobile =
-		/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
-			navigator.userAgent
-		) || window.innerWidth <= 768;
-
-	// Show warning on mobile if not previously dismissed
-	if (isMobile && !hasSeenWarning) {
-		mobileWarning.classList.add("show");
-	}
-
-	// Handle dismiss button click
-	dismissBtn.addEventListener("click", () => {
-		mobileWarning.classList.remove("show");
-		localStorage.setItem("mobile-warning-dismissed", "true");
-	});
-}
-
-// Initialize mobile warning when page loads
-document.addEventListener("DOMContentLoaded", initMobileWarning);
-
 // Project Icons System - Hide icons for empty links
 function initProjectIcons() {
 	// Find all project cards
@@ -341,7 +312,7 @@ function updateProfile(user) {
 	document.getElementById("github-name").textContent = user.name || user.login;
 	// Update bio text
 	document.getElementById("github-bio").textContent =
-		user.bio || "Developer & Creator";
+		user.bio || "I build small games and practical tools.";
 	// Update location information
 	document.getElementById("github-location").textContent =
 		user.location || "Ontario, Canada";
