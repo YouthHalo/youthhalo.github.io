@@ -202,7 +202,7 @@ function getCreationDate(projectCard) {
 	if (!datesElement) return new Date(0); // Fallback to epoch if no date
 
 	const datesText = datesElement.textContent.trim();
-	const firstDate = datesText.split(" - ")[0]; // Get first part before dash
+	const firstDate = datesText.split(" -")[0]; // Get first part before dash
 
 	// Parse date (handle both full month names and abbreviations)
 	return parseProjectDate(firstDate);
@@ -211,7 +211,7 @@ function getCreationDate(projectCard) {
 // convert date string to Date object
 function parseProjectDate(dateString) {
 	// Clean up the date string
-	const cleanDate = dateString.trim();
+	const cleanDate = dateString.trim().replace(/\s+/g, " ");
 
 	// Month mapping for abbreviations and full names DO NOT NEED THE FULL SIZE NAMES
 	const monthMap = {
@@ -244,10 +244,15 @@ function parseProjectDate(dateString) {
 	const parts = cleanDate.toLowerCase().split(" ");
 	if (parts.length >= 2) {
 		const monthStr = parts[0];
-		const year = parseInt(parts[1]);
+		const day = parts.length >= 3 ? parseInt(parts[1].replace(",", "")) : 1;
+		const year = parseInt(parts[parts.length - 1]);
 
-		if (monthMap.hasOwnProperty(monthStr) && !isNaN(year)) {
-			return new Date(year, monthMap[monthStr], 1);
+		if (
+			monthMap.hasOwnProperty(monthStr) &&
+			!isNaN(day) &&
+			!isNaN(year)
+		) {
+			return new Date(year, monthMap[monthStr], day);
 		}
 	}
 
