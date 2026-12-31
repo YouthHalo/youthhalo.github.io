@@ -141,6 +141,147 @@ function initializeProjects() {
 	sortProjectsByDate();
 	setupTagFiltering();
 	setupProjectImages();
+	loadProjectLastCommitDates();
+}
+
+// Update the displayed latest-commit dates from GitHub, keeping the listed dates as fallbacks.
+async function loadProjectLastCommitDates() {
+	const cards = Array.from(
+		document.querySelectorAll(".custom-project-card")
+	).map((card) => ({
+		card,
+		repository: getProjectRepository(card),
+	}));
+	const repositories = new Map();
+
+	cards.forEach(({ repository }) => {
+		if (repository) {
+			repositories.set(repository.fullName, repository);
+		}
+	});
+
+	await Promise.all(
+		Array.from(repositories.values()).map(async (repository) => {
+			const cacheKey = `project-last-commit:${repository.fullName}`;
+			const cachedDate = getCachedCommitDate(cacheKey);
+			if (cachedDate) {
+				repository.lastCommitDate = cachedDate;
+				return;
+			}
+
+			try {
+				const response = await fetch(
+					`https://api.github.com/repos/${repository.fullName}/commits?per_page=1`
+				);
+				if (!response.ok) {
+					throw new Error(`GitHub returned ${response.status}`);
+				}
+
+				const commits = await response.json();
+				const dateString =
+					commits[0]?.commit?.committer?.date ||
+					commits[0]?.commit?.author?.date;
+				const lastCommitDate = dateString ? new Date(dateString) : null;
+
+				if (!lastCommitDate || Number.isNaN(lastCommitDate.getTime())) {
+					throw new Error("GitHub returned no valid commit date");
+				}
+
+				repository.lastCommitDate = lastCommitDate;
+				cacheCommitDate(cacheKey, lastCommitDate);
+			} catch (error) {
+				console.warn(
+					`Could not load the latest commit date for ${repository.fullName}; keeping the listed date.`,
+					error
+				);
+			}
+		})
+	);
+
+	cards.forEach(({ card, repository }) => {
+		if (repository?.lastCommitDate) {
+			updateProjectLastCommitDate(card, repository.lastCommitDate);
+		}
+	});
+}
+
+function getProjectRepository(card) {
+	const githubLink = Array.from(
+		card.querySelectorAll('.project-icon[href^="https://github.com/"]')
+	).find((link) => {
+		try {
+			const url = new URL(link.href);
+			return url.hostname === "github.com";
+		} catch {
+			return false;
+		}
+	});
+
+	if (!githubLink) return null;
+
+	const pathParts = new URL(githubLink.href).pathname
+		.split("/")
+		.filter(Boolean);
+	if (pathParts.length < 2) return null;
+
+	const owner = pathParts[0];
+	const name = pathParts[1].replace(/\.git$/i, "");
+	return { fullName: `${owner}/${name}` };
+}
+
+function updateProjectLastCommitDate(card, date) {
+	const datesElement = card.querySelector(".project-dates");
+	if (!datesElement) return;
+
+	const lastDateTextNode = Array.from(datesElement.childNodes)
+		.reverse()
+		.find((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
+	if (!lastDateTextNode) return;
+
+	const currentText = lastDateTextNode.textContent;
+	const leadingWhitespace = currentText.match(/^\s*/)[0];
+	const trailingWhitespace = currentText.match(/\s*$/)[0];
+	lastDateTextNode.textContent = `${leadingWhitespace}${formatProjectDate(
+		date
+	)}${trailingWhitespace}`;
+}
+
+function formatProjectDate(date) {
+	return date.toLocaleDateString("en-US", {
+		month: "short",
+		day: "numeric",
+		year: "numeric",
+		timeZone: "UTC",
+	});
+}
+
+function getCachedCommitDate(cacheKey) {
+	try {
+		const cached = JSON.parse(localStorage.getItem(cacheKey));
+		if (
+			cached &&
+			typeof cached.date === "string" &&
+			Date.now() - cached.cachedAt < 60 * 60 * 1000
+		) {
+			const date = new Date(cached.date);
+			return Number.isNaN(date.getTime()) ? null : date;
+		}
+	} catch (error) {
+		console.warn("Could not read the cached project commit date.", error);
+	}
+
+	return null;
+}
+
+function cacheCommitDate(cacheKey, date) {
+	try {
+		localStorage.setItem(
+			cacheKey,
+			JSON.stringify({ date: date.toISOString(), cachedAt: Date.now() })
+		);
+	} catch (error) {
+		console.warn("Could not cache the project commit date.", error);
+	}
 }
 
 // Automatically sort projects from newest to oldest
