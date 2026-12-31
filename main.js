@@ -141,7 +141,72 @@ function initializeProjects() {
 	sortProjectsByDate();
 	setupTagFiltering();
 	setupProjectImages();
+	loadProjectCreationDates();
 	loadProjectLastCommitDates();
+}
+
+// Fill in only missing project start dates; dates already listed in the markup remain unchanged.
+async function loadProjectCreationDates() {
+	const cards = Array.from(
+		document.querySelectorAll(".custom-project-card")
+	).map((card) => ({
+		card,
+		repository: getProjectRepository(card),
+	}));
+	const missingDateRepositories = new Map();
+
+	cards.forEach(({ card, repository }) => {
+		if (repository && !getProjectStartDate(card)) {
+			missingDateRepositories.set(repository.fullName, repository);
+		}
+	});
+
+	if (missingDateRepositories.size === 0) return;
+
+	await Promise.all(
+		Array.from(missingDateRepositories.values()).map(async (repository) => {
+			const cacheKey = `project-created-at:${repository.fullName}`;
+			const cachedDate = getCachedProjectDate(cacheKey);
+			if (cachedDate) {
+				repository.createdAt = cachedDate;
+				return;
+			}
+
+			try {
+				const response = await fetch(
+					`https://api.github.com/repos/${repository.fullName}`
+				);
+				if (!response.ok) {
+					throw new Error(`GitHub returned ${response.status}`);
+				}
+
+				const repositoryData = await response.json();
+				const createdAt = repositoryData.created_at
+					? new Date(repositoryData.created_at)
+					: null;
+
+				if (!createdAt || Number.isNaN(createdAt.getTime())) {
+					throw new Error("GitHub returned no valid repository creation date");
+				}
+
+				repository.createdAt = createdAt;
+				cacheProjectDate(cacheKey, createdAt);
+			} catch (error) {
+				console.warn(
+					`Could not load the creation date for ${repository.fullName}; leaving the start date blank.`,
+					error
+				);
+			}
+		})
+	);
+
+	cards.forEach(({ card, repository }) => {
+		if (repository?.createdAt) {
+			updateProjectStartDate(card, repository.createdAt);
+		}
+	});
+
+	sortProjectsByDate();
 }
 
 // Update the displayed latest-commit dates from GitHub, keeping the listed dates as fallbacks.
@@ -163,7 +228,7 @@ async function loadProjectLastCommitDates() {
 	await Promise.all(
 		Array.from(repositories.values()).map(async (repository) => {
 			const cacheKey = `project-last-commit:${repository.fullName}`;
-			const cachedDate = getCachedCommitDate(cacheKey);
+			const cachedDate = getCachedProjectDate(cacheKey);
 			if (cachedDate) {
 				repository.lastCommitDate = cachedDate;
 				return;
@@ -188,7 +253,7 @@ async function loadProjectLastCommitDates() {
 				}
 
 				repository.lastCommitDate = lastCommitDate;
-				cacheCommitDate(cacheKey, lastCommitDate);
+				cacheProjectDate(cacheKey, lastCommitDate);
 			} catch (error) {
 				console.warn(
 					`Could not load the latest commit date for ${repository.fullName}; keeping the listed date.`,
@@ -246,6 +311,56 @@ function updateProjectLastCommitDate(card, date) {
 	)}${trailingWhitespace}`;
 }
 
+function getProjectStartDate(card) {
+	const datesElement = card.querySelector(".project-dates");
+	if (!datesElement) return null;
+
+	let firstLine = "";
+	for (const node of datesElement.childNodes) {
+		if (node.nodeName === "BR") break;
+		if (node.nodeType === Node.TEXT_NODE) {
+			firstLine += node.textContent;
+		}
+	}
+	firstLine = firstLine.trim();
+
+	const startDateText = firstLine.split(/\s+-/)[0].trim();
+	if (!startDateText) return null;
+
+	const startDate = parseProjectDate(startDateText);
+	return startDate.getTime() === 0 ? null : startDate;
+}
+
+function updateProjectStartDate(card, date) {
+	const datesElement = card.querySelector(".project-dates");
+	if (!datesElement) return;
+
+	const firstLineNodes = [];
+	for (const node of datesElement.childNodes) {
+		if (node.nodeName === "BR") break;
+		firstLineNodes.push(node);
+	}
+
+	const separatorNode = firstLineNodes.find(
+		(node) => node.nodeType === Node.TEXT_NODE && node.textContent.includes("-")
+	);
+	if (!separatorNode) {
+		const lineBreak = datesElement.querySelector("br");
+		datesElement.insertBefore(
+			document.createTextNode(`${formatProjectDate(date)} -`),
+			lineBreak
+		);
+		return;
+	}
+
+	const currentText = separatorNode.textContent;
+	const leadingWhitespace = currentText.match(/^\s*/)[0];
+	const separatorIndex = currentText.indexOf("-");
+	separatorNode.textContent = `${leadingWhitespace}${formatProjectDate(
+		date
+	)} ${currentText.slice(separatorIndex)}`;
+}
+
 function formatProjectDate(date) {
 	return date.toLocaleDateString("en-US", {
 		month: "short",
@@ -255,7 +370,7 @@ function formatProjectDate(date) {
 	});
 }
 
-function getCachedCommitDate(cacheKey) {
+function getCachedProjectDate(cacheKey) {
 	try {
 		const cached = JSON.parse(localStorage.getItem(cacheKey));
 		if (
@@ -273,7 +388,7 @@ function getCachedCommitDate(cacheKey) {
 	return null;
 }
 
-function cacheCommitDate(cacheKey, date) {
+function cacheProjectDate(cacheKey, date) {
 	try {
 		localStorage.setItem(
 			cacheKey,
